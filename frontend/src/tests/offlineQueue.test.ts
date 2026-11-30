@@ -16,15 +16,17 @@ vi.mock("../lib/api", async (importOriginal) => {
 
 describe("offlineQueue (sección 33)", () => {
   beforeEach(async () => {
-    for (const action of await listPending()) {
-      await import("fake-indexeddb").then(() => undefined);
-      void action;
-    }
+    await listPending();
     // clear the store by deleting all
     const { openDB } = await import("idb");
     const db = await openDB("tia-julia", 1);
-    await db.clear("pending_actions");
-    vi.clearAllMocks();
+    try {
+      await db.clear("pending_actions");
+      await db.clear("meta");
+    } finally {
+      db.close();
+    }
+    vi.resetAllMocks();
   });
 
   it("encola acciones en orden FIFO", async () => {
@@ -64,6 +66,7 @@ describe("offlineQueue (sección 33)", () => {
     );
     const result = await syncQueue();
     expect(result.synced).toBe(0);
+    expect(apiModule.api.post).toHaveBeenCalledTimes(1);
     expect(await pendingCount()).toBe(2);
   });
 });
