@@ -33,22 +33,7 @@ export default defineConfig({
           },
         ],
       },
-      workbox: {
-        runtimeCaching: [
-          {
-            urlPattern: ({ url }) =>
-              url.pathname.startsWith("/api/v1/products") ||
-              url.pathname.startsWith("/api/v1/categories") ||
-              url.pathname.startsWith("/api/v1/option-groups") ||
-              url.pathname.startsWith("/api/v1/users"),
-            handler: "NetworkFirst",
-            options: {
-              cacheName: "catalog-cache",
-              expiration: { maxEntries: 50, maxAgeSeconds: 60 * 60 * 24 },
-            },
-          },
-        ],
-      },
+      workbox: { cleanupOutdatedCaches: true },
     }),
   ],
   server: {

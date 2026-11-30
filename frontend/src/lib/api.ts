@@ -2,6 +2,13 @@
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8001/api/v1";
 
+export const accessTokenKey = "tia_julia_access_token";
+
+function authHeaders(): Record<string, string> {
+  const token = sessionStorage.getItem(accessTokenKey);
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 export class ApiError extends Error {
   code: string;
   status: number;
@@ -16,6 +23,7 @@ export class ApiError extends Error {
 async function request<T>(path: string, options: RequestInit = {}, idempotencyKey?: string): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    ...authHeaders(),
     ...(options.headers as Record<string, string>),
   };
   if (idempotencyKey) {
@@ -36,12 +44,17 @@ async function request<T>(path: string, options: RequestInit = {}, idempotencyKe
     let message = `Error ${response.status}`;
     try {
       const body = await response.json();
+      if (typeof body?.detail === "string") message = body.detail;
       if (body?.error) {
         code = body.error.code;
         message = body.error.message;
       }
     } catch {
       /* keep defaults */
+    }
+    if (response.status === 401 && !path.startsWith("/auth/")) {
+      sessionStorage.removeItem(accessTokenKey);
+      window.dispatchEvent(new Event("tia-julia-auth-required"));
     }
     throw new ApiError(code, message, response.status);
   }
@@ -74,7 +87,7 @@ export async function downloadReportPdf(
 ): Promise<void> {
   const response = await fetch(`${BASE_URL}/reports/pdf`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ from_date: from, to_date: to, sections }),
   });
   if (!response.ok) {

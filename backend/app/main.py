@@ -3,11 +3,12 @@
 from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
+from app.core.auth import access_required, require_access
 from app.core.database import check_database
 from app.core.exceptions import DomainError
 from app.core.logging import logger
@@ -79,12 +80,31 @@ async def unexpected_error_handler(request: Request, exc: Exception) -> JSONResp
 
 
 api_prefix = settings.api_v1_prefix
-app.include_router(catalog_router.router, prefix=api_prefix)
-app.include_router(orders_router.router, prefix=api_prefix)
-app.include_router(inventory_router.router, prefix=api_prefix)
-app.include_router(dashboard_router.router, prefix=api_prefix)
-app.include_router(ml_router.router, prefix=api_prefix)
-app.include_router(reports_router.router, prefix=api_prefix)
+
+
+@app.get(f"{api_prefix}/auth/status")
+def auth_status():
+    return {"required": access_required()}
+
+
+@app.get(f"{api_prefix}/auth/session", dependencies=[Depends(require_access)])
+def auth_session():
+    return {"status": "ok"}
+
+
+@app.middleware("http")
+async def prevent_private_caching(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith(api_prefix + "/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+app.include_router(catalog_router.router, prefix=api_prefix, dependencies=[Depends(require_access)])
+app.include_router(orders_router.router, prefix=api_prefix, dependencies=[Depends(require_access)])
+app.include_router(inventory_router.router, prefix=api_prefix, dependencies=[Depends(require_access)])
+app.include_router(dashboard_router.router, prefix=api_prefix, dependencies=[Depends(require_access)])
+app.include_router(ml_router.router, prefix=api_prefix, dependencies=[Depends(require_access)])
+app.include_router(reports_router.router, prefix=api_prefix, dependencies=[Depends(require_access)])
 
 
 @app.get("/health")
