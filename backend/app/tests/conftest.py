@@ -6,53 +6,62 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from uuid import uuid4
+
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
+TEST_DB_URL = os.environ.get("TIAJULIA_TEST_DATABASE_URL")
+if not TEST_DB_URL:
+    raise pytest.UsageError("Configura TIAJULIA_TEST_DATABASE_URL con una base exclusiva de pruebas.")
+
+url = make_url(TEST_DB_URL)
+if url.drivername == "postgresql":
+    url = url.set(drivername="postgresql+psycopg")
+if url.drivername != "postgresql+psycopg":
+    raise pytest.UsageError("Se requiere PostgreSQL con psycopg para las pruebas.")
+
+os.environ["DATABASE_URL"] = url.render_as_string(hide_password=False)
+os.environ["APP_ENV"] = "development"
+os.environ["SALES_HISTORY_ORIGIN"] = "simulado"
+
 from app.core.database import Base, get_db
-
-TEST_DB_URL = os.environ.get(
-    "TIAJULIA_TEST_DATABASE_URL",
-    "postgresql+psycopg://postgres:privva12345@localhost:5432/tiajulia_test",
-)
-
-engine = create_engine(TEST_DB_URL, future=True)
-TestingSession = sessionmaker(bind=engine, future=True)
-
-from fastapi.testclient import TestClient  # noqa: E402
-
-from app.main import app  # noqa: E402
-from app.infrastructure.db import models  # noqa: F401,E402 - register tables
+from fastapi.testclient import TestClient
+from app.main import app
+from app.infrastructure.db import models
 
 
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="session")
 def setup_database():
-    """Create a dedicated test database once per test session."""
-    admin_engine = create_engine(
-        "postgresql+psycopg://postgres:privva12345@localhost:5432/postgres",
-        isolation_level="AUTOCOMMIT",
-    )
-    with admin_engine.connect() as conn:
-        conn.execute(text("DROP DATABASE IF EXISTS tiajulia_test WITH (FORCE)"))
-        conn.execute(text("CREATE DATABASE tiajulia_test"))
-    admin_engine.dispose()
-
-    Base.metadata.create_all(engine)
-    yield
-    engine.dispose()
+    schema = "pytest_" + uuid4().hex
+    engine = create_engine(url, future=True, pool_pre_ping=True)
+    with engine.begin() as conn:
+        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+    scoped_engine = engine.execution_options(schema_translate_map={None: schema})
+    try:
+        Base.metadata.create_all(scoped_engine)
+        yield scoped_engine
+    finally:
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+        finally:
+            engine.dispose()
 
 
 @pytest.fixture
-def db_session():
-    """Transaction-scoped session: rollback after each test."""
-    connection = engine.connect()
-    transaction = connection.begin()
-    session = TestingSession(bind=connection)
-    yield session
-    session.close()
-    transaction.rollback()
-    connection.close()
+def db_session(setup_database):
+    with setup_database.connect() as connection:
+        transaction = connection.begin()
+        session = sessionmaker(bind=connection, future=True, join_transaction_mode="create_savepoint")()
+        try:
+            yield session
+        finally:
+            session.close()
+            if transaction.is_active:
+                transaction.rollback()
 
 
 @pytest.fixture
