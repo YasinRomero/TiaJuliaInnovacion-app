@@ -14,41 +14,42 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 TEST_DB_URL = os.environ.get("TIAJULIA_TEST_DATABASE_URL")
-if not TEST_DB_URL:
-    raise pytest.UsageError("Configura TIAJULIA_TEST_DATABASE_URL con una base exclusiva de pruebas.")
+url = make_url(TEST_DB_URL) if TEST_DB_URL else None
+if url is not None:
+    if url.drivername == "postgresql":
+        url = url.set(drivername="postgresql+psycopg")
+    if url.drivername != "postgresql+psycopg":
+        raise pytest.UsageError("Se requiere PostgreSQL con psycopg para las pruebas.")
 
-url = make_url(TEST_DB_URL)
-if url.drivername == "postgresql":
-    url = url.set(drivername="postgresql+psycopg")
-if url.drivername != "postgresql+psycopg":
-    raise pytest.UsageError("Se requiere PostgreSQL con psycopg para las pruebas.")
-
-os.environ["DATABASE_URL"] = url.render_as_string(hide_password=False)
+os.environ["DATABASE_URL"] = (
+    url.render_as_string(hide_password=False)
+    if url is not None else "postgresql+psycopg://pytest:pytest@127.0.0.1:1/pytest"
+)
 os.environ["APP_ENV"] = "development"
 os.environ["SALES_HISTORY_ORIGIN"] = "simulado"
-
-from app.core.database import Base, get_db
-from fastapi.testclient import TestClient
-from app.main import app
-from app.infrastructure.db import models
 
 
 @pytest.fixture(scope="session")
 def setup_database():
+    if url is None:
+        pytest.fail("Configura TIAJULIA_TEST_DATABASE_URL con una base exclusiva de pruebas.", pytrace=False)
+    from app.core.database import Base
+    from app.infrastructure.db import models
+
     schema = "pytest_" + uuid4().hex
-    engine = create_engine(url, future=True, pool_pre_ping=True)
-    with engine.begin() as conn:
-        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
-    scoped_engine = engine.execution_options(schema_translate_map={None: schema})
+    engine = create_engine(url, future=True, pool_size=1, max_overflow=0, pool_pre_ping=True)
     try:
-        Base.metadata.create_all(scoped_engine)
-        yield scoped_engine
-    finally:
+        with engine.begin() as conn:
+            conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+        scoped_engine = engine.execution_options(schema_translate_map={None: schema})
         try:
+            Base.metadata.create_all(scoped_engine)
+            yield scoped_engine
+        finally:
             with engine.begin() as conn:
                 conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
-        finally:
-            engine.dispose()
+    finally:
+        engine.dispose()
 
 
 @pytest.fixture
@@ -64,19 +65,35 @@ def db_session(setup_database):
                 transaction.rollback()
 
 
+@pytest.fixture(scope="session")
+def api_client(setup_database):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.core.database import engine as app_engine
+
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app_engine.dispose()
+
+
 @pytest.fixture
-def client(db_session, monkeypatch):
+def client(db_session, api_client, monkeypatch):
+    from app.core.database import get_db
+    from app.main import app
     from app.presentation.api.v1.routers import orders_router
+
     monkeypatch.setattr(orders_router, "refresh_forecast", lambda origin: None)
-    """TestClient wired to the test session."""
 
     def override_get_db():
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
+    try:
+        yield api_client
+    finally:
+        app.dependency_overrides.pop(get_db, None)
 
 
 @pytest.fixture
