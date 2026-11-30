@@ -1,7 +1,7 @@
 {
   "version_contrato": "1.0",
   "horizonte_dias": 1,
-  "estado": "inferencia local probada; integración FastAPI pendiente",
+  "estado": "Inferencia Ridge integrada en FastAPI y frontend; validación integral y despliegue pendientes de verificación",
   "entrada": {
     "producto_id": "SKU analítico permitido",
     "fecha_objetivo": "YYYY-MM-DD",
@@ -39,7 +39,7 @@
     "parametros": {
       "modelo__alpha": 1
     },
-    "delta_vs_corregido_pct": 0.0,
+    "delta_vs_corregido_pct": 0,
     "mejora_vs_ingenuo_pct": 21.706190082488348
   },
   "catalogo": [
@@ -84,6 +84,6 @@
       "categoria": "queques"
     }
   ],
-  "backend_objetivo": "adaptar POST /forecasts/generate o ruta específica de horizonte diario; persistir en tabla y log de inferencia",
+  "backend_objetivo": "POST /api/v1/forecasts/daily/generate: inferencia diaria y persistencia de resultados",
   "degradacion": "rechazar datos inválidos o insuficientes, informar y revisión manual; no inventar compras"
 }
