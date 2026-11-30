@@ -83,11 +83,9 @@ describe("ProductRecipeEditor", () => {
     expect(screen.getByRole("tab", { name: "pareja" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "familiar" })).toBeInTheDocument();
 
-    // El insumo base tiene 1 vaso = 50 ml.
-    expect(screen.getAllByText(/1 vaso = 50 ml/).length).toBeGreaterThan(0);
 
     // Presiona 3 veces agua -> 150 ml para el tamaño activo (personal = id 1).
-    const addWater = screen.getByRole("button", { name: /agregar una vaso de agua/i });
+    const addWater = screen.getByRole("button", { name: /aumentar cantidad de agua en una vaso/i });
     fireEvent.click(addWater);
     fireEvent.click(addWater);
     fireEvent.click(addWater);
@@ -99,7 +97,8 @@ describe("ProductRecipeEditor", () => {
     expect(saved[0].size_option_id).toBe(1);
     expect(parseFloat(saved[0].quantity_per_unit)).toBeCloseTo(150, 3);
     // La unidad se muestra en el resumen.
-    expect(screen.getAllByText(/150 ml/).length).toBeGreaterThan(0);
+    expect(screen.getByRole("textbox", { name: /cantidad de agua en ml/i })).toHaveValue("150");
+    expect(screen.getByText(/3 vaso = 0[.,]15 l/i)).toBeInTheDocument();
   });
 
   it("suma con los botones de incremento del comportamiento (100 ml + 50 ml)", () => {
@@ -122,7 +121,7 @@ describe("ProductRecipeEditor", () => {
     render(<Harness />);
 
     // Personal: 2 fresas.
-    const addStrawberry = screen.getByRole("button", { name: /agregar una fresa de fresa/i });
+    const addStrawberry = screen.getByRole("button", { name: /aumentar cantidad de fresa en una fresa/i });
     fireEvent.click(addStrawberry);
     fireEvent.click(addStrawberry);
     expect(parseFloat(readState()[0].quantity_per_unit)).toBeCloseTo(0.03, 3);
