@@ -66,7 +66,7 @@ const PRODUCT: Product = {
   ],
 };
 
-function renderModal(product: Product | null, ingredients: Ingredient[] = INGREDIENTS) {
+async function renderModal(product: Product | null, ingredients: Ingredient[] = INGREDIENTS) {
   (api.get as Mock).mockImplementation((path: string) => {
     if (path === "/categories") return Promise.resolve(CATEGORIES);
     if (path === "/option-groups") return Promise.resolve(GROUPS);
@@ -76,20 +76,28 @@ function renderModal(product: Product | null, ingredients: Ingredient[] = INGRED
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <ProductFormModal product={product} products={[product ?? PRODUCT]} onClose={vi.fn()} onSaved={vi.fn()} />
     </QueryClientProvider>,
   );
+  await screen.findByRole("option", { name: "jugos" });
+  expect(screen.getByRole("heading", { name: "¿Qué vas a crear?" })).toBeInTheDocument();
+}
+
+function goToPrice() {
+  fireEvent.click(screen.getByRole("button", { name: /siguiente/i }));
+  fireEvent.click(screen.getByRole("button", { name: /siguiente/i }));
+  expect(screen.getByRole("heading", { name: "Qué insumos descuenta" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /siguiente/i }));
+  expect(screen.getByRole("heading", { name: "Precio y confirmar" })).toBeInTheDocument();
 }
 
 describe("ProductFormModal", () => {
   it("muestra los pasos y la sugerencia de precio desde la receta", async () => {
-    renderModal(PRODUCT);
+    await renderModal(PRODUCT);
+    goToPrice();
 
-    expect(await screen.findByText("¿Qué vas a crear?")).toBeInTheDocument();
-    expect(screen.getByText("Precio base")).toBeInTheDocument();
-    expect(screen.getByText("Receta: qué insumos se descuentan")).toBeInTheDocument();
 
     // 0.03 kg × S/ 8 = S/ 0.24 -> +60% = 0.384 -> sube a S/ 0.50.
     expect(await screen.findByText("S/ 0.50")).toBeInTheDocument();
@@ -97,11 +105,12 @@ describe("ProductFormModal", () => {
   });
 
   it("el botón Usar escribe la sugerencia en el precio base", async () => {
-    renderModal(PRODUCT);
+    await renderModal(PRODUCT);
+    goToPrice();
 
     // Espera a que carguen los insumos y se habilite la sugerencia.
     await screen.findByText("S/ 0.50");
-    const apply = screen.getByRole("button", { name: /^usar$/i });
+    const apply = screen.getByRole("button", { name: /usar este precio/i });
     expect(apply).toBeEnabled();
     fireEvent.click(apply);
 
@@ -110,7 +119,8 @@ describe("ProductFormModal", () => {
   });
 
   it("avisa cuando un insumo no tiene costo registrado", async () => {
-    renderModal(PRODUCT, [{ ...INGREDIENTS[0], last_unit_cost: null }]);
+    await renderModal(PRODUCT, [{ ...INGREDIENTS[0], last_unit_cost: null }]);
+    goToPrice();
 
     expect(await screen.findByText(/Sin costo registrado: fresa/i)).toBeInTheDocument();
   });
