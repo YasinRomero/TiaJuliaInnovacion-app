@@ -101,16 +101,22 @@ describe("ProductRecipeEditor", () => {
     expect(screen.getByText(/3 vaso = 0[.,]15 l/i)).toBeInTheDocument();
   });
 
-  it("suma con los botones de incremento del comportamiento (100 ml + 50 ml)", () => {
+  it("suma con los botones de incremento del comportamiento (10 ml + 50 ml)", () => {
     render(<Harness />);
 
-    // El agua (ml) muestra los botones del comportamiento líquidos.
-    fireEvent.click(screen.getByRole("button", { name: /agregar 100 ml a agua/i }));
+    fireEvent.click(screen.getByRole("button", { name: /agregar 10 ml a agua/i }));
+    expect(readState()).toHaveLength(1);
+    expect(parseFloat(readState()[0].quantity_per_unit)).toBeCloseTo(10, 3);
+
     fireEvent.click(screen.getByRole("button", { name: /agregar 50 ml a agua/i }));
 
     const saved = readState();
     expect(saved).toHaveLength(1);
-    expect(parseFloat(saved[0].quantity_per_unit)).toBeCloseTo(150, 3);
+    expect(saved[0].ingredient_id).toBe(2);
+    expect(saved[0].option_id).toBe(20);
+    expect(saved[0].size_option_id).toBe(1);
+    expect(parseFloat(saved[0].quantity_per_unit)).toBeCloseTo(60, 3);
+    expect(screen.getByRole("textbox", { name: /cantidad de agua en ml/i })).toHaveValue("60");
 
     // El botón Limpiar regresa la cantidad a cero.
     fireEvent.click(screen.getByRole("button", { name: /limpiar cantidad de agua/i }));
