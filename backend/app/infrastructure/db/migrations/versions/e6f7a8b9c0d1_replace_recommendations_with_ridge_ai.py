@@ -13,7 +13,46 @@ branch_labels = None
 depends_on = None
 
 
+def ensure_product_identity() -> None:
+    op.execute("""
+        DO $
+        BEGIN
+            LOCK TABLE products IN ACCESS EXCLUSIVE MODE;
+
+            IF EXISTS (SELECT 1 FROM products WHERE id IS NULL) THEN
+                RAISE EXCEPTION 'products.id contiene valores nulos; revisar antes de migrar';
+            END IF;
+
+            IF EXISTS (
+                SELECT id FROM products GROUP BY id HAVING count(*) > 1
+            ) THEN
+                RAISE EXCEPTION 'products.id contiene duplicados; revisar antes de migrar';
+            END IF;
+
+            IF NOT EXISTS (
+                SELECT 1
+                FROM pg_index AS i
+                JOIN pg_attribute AS a ON a.attrelid = i.indrelid
+                WHERE i.indrelid = to_regclass('products')
+                  AND a.attname = 'id'
+                  AND NOT a.attisdropped
+                  AND i.indisunique
+                  AND i.indisvalid
+                  AND i.indimmediate
+                  AND i.indnkeyatts = 1
+                  AND i.indkey[0] = a.attnum
+                  AND i.indpred IS NULL
+                  AND i.indexprs IS NULL
+            ) THEN
+                ALTER TABLE products ADD CONSTRAINT uq_products_id_ridge UNIQUE (id);
+            END IF;
+        END
+        $;
+    """)
+
+
 def upgrade() -> None:
+    ensure_product_identity()
     # These tables only held output from the legacy recommendation/weekly forecast engine.
     op.drop_table("purchase_recommendations")
     op.drop_table("demand_forecasts")
