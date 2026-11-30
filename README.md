@@ -171,13 +171,11 @@ Principales grupos: `users`, `categories`, `products`, `option-groups`, `orders`
 Configurar en Render:
 
 - `APP_ENV=production`
-- `API_AUTH_REQUIRED=true`
-- `API_ACCESS_TOKEN`: clave aleatoria de al menos 32 caracteres, generada fuera del repositorio. No colocarla en variables VITE ni compartirla en capturas.
 - `SALES_HISTORY_ORIGIN=simulado` para la demo académica.
 - `CORS_ORIGINS`: URL exacta del frontend.
 
 Ejecutar `alembic upgrade head` antes de iniciar el servidor. No ejecutar DB_TIA_JULIA.sql en una base existente: elimina tablas. En una base demo, ejecutar `python scripts/seed.py` para incorporar el octavo producto. En producción, revisar precio y receta de papaya antes de habilitarlo. El seed contiene valores de demostración.
 
-En Vercel, configurar `VITE_API_BASE_URL` con la URL de Render más `/api/v1`. Ingresar la clave desde la pantalla de acceso. En desarrollo local aislado se admite `API_AUTH_REQUIRED=false`. La clave es compartida para el MVP, no equivale a gestión individual de usuarios o roles.
+En Vercel, configurar `VITE_API_BASE_URL` con la URL de Render más `/api/v1`. El MVP académico utiliza acceso rápido sin autenticación; la selección de usuario es operativa y no verifica identidad. La API pública permite consultar y modificar datos sin credenciales. CORS no sustituye la autenticación. Utilizar exclusivamente datos de demostración. La autenticación de endpoints (P07) queda fuera del alcance por decisión del proyecto.
 
 Para verificar P01–P08, utilizar una base PostgreSQL de pruebas separada, generar siete días completos de ventas demo, ejecutar dos veces el pronóstico, comprobar filas distintas y probar el fallo controlado mediante mocks, sin dañar el artefacto desplegado. Medir latencia HTTP aparte de la latencia interna. La validación con la propietaria y el despliegue público deben documentarse con evidencias reales.
