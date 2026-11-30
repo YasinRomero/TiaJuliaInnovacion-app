@@ -12,6 +12,7 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.exceptions import (
     DomainError,
     InvalidOrderStateError,
@@ -210,6 +211,7 @@ def create_order(db: Session, data) -> OrderResult:
 
     order = OrderModel(
         user_id=data.user_id,
+        origin=settings.sales_history_origin,
         order_type=data.order_type,
         status=OrderStatus.EN_PREPARACION.value,
         customer_name=(data.customer_name or None),

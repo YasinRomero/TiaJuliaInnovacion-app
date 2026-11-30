@@ -156,6 +156,7 @@ class OrderModel(Base):
             "sync_status IN ('pending', 'synced')",
             name="ck_orders_sync_status",
         ),
+        CheckConstraint("origin IN ('real', 'simulado')", name="ck_orders_origin"),
         Index("idx_orders_created_at", "created_at"),
         Index("idx_orders_status_created_at", "status", "created_at"),
         Index("idx_orders_payment_method", "payment_method_id"),
@@ -163,6 +164,7 @@ class OrderModel(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    origin: Mapped[str] = mapped_column(String(20), default="simulado", server_default="simulado", nullable=False)
     order_type: Mapped[str] = mapped_column(String(20), nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="en_preparacion", nullable=False)
     customer_name: Mapped[str | None] = mapped_column(String(100))
@@ -235,7 +237,6 @@ class AIDailyForecastModel(Base):
 
     __tablename__ = "ai_daily_forecasts"
     __table_args__ = (
-        UniqueConstraint("forecast_date", "product_id", name="uq_ai_daily_forecast_date_product"),
         Index("idx_ai_daily_forecasts_date", "forecast_date"),
     )
 
@@ -251,12 +252,26 @@ class AIDailyForecastModel(Base):
     history_origin: Mapped[str] = mapped_column(String(20), nullable=False)
     result_type: Mapped[str] = mapped_column(String(40), nullable=False)
     input_features: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    input_history: Mapped[list | None] = mapped_column(JSONB)
+    inference_latency_ms: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
     warning: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
     product: Mapped[ProductModel] = relationship()
+
+
+class AIForecastRunModel(Base):
+    __tablename__ = "ai_forecast_runs"
+    __table_args__ = (Index("idx_ai_forecast_runs_date_origin", "forecast_date", "history_origin"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    forecast_date: Mapped[object] = mapped_column(Date, nullable=False)
+    history_origin: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False)
+    latency_ms: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
+    response: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class SalesAnomalyModel(Base):

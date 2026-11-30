@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -7,6 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_name: str = "Tia Julia API"
     app_env: str = "development"
+    sales_history_origin: Literal["real", "simulado"] = "simulado"
     api_v1_prefix: str = "/api/v1"
     database_url: str
     timezone: str = "America/Lima"

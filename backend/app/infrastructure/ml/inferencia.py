@@ -18,6 +18,10 @@ CATS = {item["producto_id"]: item["categoria"] for item in CONTRACT["catalogo"]}
 FEATURES = CONTRACT["modelo"]["features"]
 
 
+class ModelUnavailableError(RuntimeError):
+    pass
+
+
 @lru_cache(maxsize=1)
 def load_artifact():
     metadata = json.loads((BASE / "metadata_modelo.json").read_text(encoding="utf-8"))
@@ -38,13 +42,13 @@ def predecir(entrada: dict) -> dict:
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError("Entrada incompleta o fecha objetivo inválida") from exc
 
-    if sku not in CATS:
+    if not isinstance(sku, str) or sku not in CATS:
         raise ValueError("Producto no admitido por el modelo")
     if not isinstance(history, list) or len(history) != 7:
         raise ValueError("Se requieren siete días completos anteriores a la fecha objetivo")
 
     expected_dates = [(target - timedelta(days=offset)).isoformat() for offset in range(7, 0, -1)]
-    if [item.get("fecha") for item in history] != expected_dates:
+    if any(not isinstance(item, dict) for item in history) or [item.get("fecha") for item in history] != expected_dates:
         raise ValueError("Historial debe ser consecutivo, ordenado y previo al pronóstico")
     if entrada.get("origen_historial") not in ("real", "simulado"):
         raise ValueError("Indicar origen del historial")
@@ -58,7 +62,6 @@ def predecir(entrada: dict) -> dict:
     ):
         raise ValueError("Cantidad entera fuera del rango técnico 0–1000")
 
-    model, metadata = load_artifact()
     features = {
         "producto_id": sku,
         "categoria": CATS[sku],
@@ -70,9 +73,14 @@ def predecir(entrada: dict) -> dict:
         "lag_7": quantities[0],
         "promedio_7d": sum(quantities) / 7,
     }
-    predicted = float(model.predict(pd.DataFrame([features], columns=FEATURES))[0])
-    if not math.isfinite(predicted) or predicted > 1000:
-        raise ValueError("Predicción fuera de rango técnico; revisar manualmente")
+    try:
+        model, metadata = load_artifact()
+        predicted = float(model.predict(pd.DataFrame([features], columns=FEATURES))[0])
+        if not math.isfinite(predicted) or predicted > 1000:
+            raise RuntimeError("Predicción fuera de rango técnico")
+        version = metadata["version"]
+    except Exception as exc:
+        raise ModelUnavailableError("Modelo no disponible; realizar revisión manual") from exc
     predicted = max(0.0, predicted)
 
     return {
@@ -84,7 +92,7 @@ def predecir(entrada: dict) -> dict:
         "tipo_resultado": "estimacion_no_vinculante",
         "origen_entrenamiento": "simulado",
         "origen_historial": entrada["origen_historial"],
-        "modelo_version": metadata["version"],
+        "modelo_version": version,
         "entrada_features": features,
         "advertencia": (
             "Pronóstico de ventas observables, no compra automática; revisar inventario. "
