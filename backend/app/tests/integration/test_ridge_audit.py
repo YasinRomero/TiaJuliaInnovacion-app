@@ -2,8 +2,6 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
-
 from app.core.timezone import now_lima
 from app.infrastructure.db.models import AIDailyForecastModel, AIForecastRunModel, OrderModel, OrderDetailModel, ProductModel
 from app.infrastructure.ml import ridge_daily
@@ -14,14 +12,36 @@ def _history(db, catalog, origin="simulado"):
     product = db.get(ProductModel, catalog["product_id"])
     today = now_lima().date()
     product.created_at = datetime.combine(today - timedelta(days=8), datetime.min.time(), tzinfo=ZoneInfo("America/Lima"))
-    for offset in range(7, 0, -1):
-        stamp = datetime.combine(today - timedelta(days=offset), datetime.min.time(), tzinfo=ZoneInfo("America/Lima"))
-        order = OrderModel(user_id=catalog["user_id"], order_type="mostrador", status="pagado", origin=origin,
-                           payment_method_id=catalog["cash_id"], created_at=stamp)
-        db.add(order)
-        db.flush()
-        db.add(OrderDetailModel(order_id=order.id, product_id=product.id, quantity=3, unit_price=Decimal("10"), subtotal=Decimal("30")))
+    orders = [
+        OrderModel(
+            user_id=catalog["user_id"],
+            order_type="mostrador",
+            status="pagado",
+            origin=origin,
+            payment_method_id=catalog["cash_id"],
+            total_amount=Decimal("30"),
+            created_at=datetime.combine(
+                today - timedelta(days=offset),
+                datetime.min.time(),
+                tzinfo=ZoneInfo("America/Lima"),
+            ),
+        )
+        for offset in range(7, 0, -1)
+    ]
+    db.add_all(orders)
     db.flush()
+    db.add_all([
+        OrderDetailModel(
+            order_id=order.id,
+            product_id=product.id,
+            quantity=3,
+            unit_price=Decimal("10"),
+            subtotal=Decimal("30"),
+        )
+        for order in orders
+    ])
+    db.flush()
+
 
 
 def test_origin_and_append_only(client, db_session, seed_catalog):
