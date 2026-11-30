@@ -8,8 +8,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_name: str = "Tia Julia API"
     app_env: str = "development"
-    api_access_token: str = ""
-    api_auth_required: bool = True
     sales_history_origin: Literal["real", "simulado"] = "simulado"
     api_v1_prefix: str = "/api/v1"
     database_url: str
@@ -23,6 +21,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        extra="ignore",
     )
 
     @property
