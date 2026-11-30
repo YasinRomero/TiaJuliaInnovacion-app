@@ -99,6 +99,7 @@ PRODUCTS = [
     ("jugo clásico", "jugos", "8.00"),
     ("jugo especial", "jugos", "10.00"),
     ("jugo surtido", "jugos", "11.00"),
+    ("jugo de papaya", "jugos", "8.00"),
     ("empanada", "empanadas", "4.00"),
     ("queque", "queques", "4.50"),
     ("pan", "panes", "5.00"),
@@ -110,6 +111,7 @@ PRODUCT_GROUPS = {
     "jugo clásico": ["tamaño", "fruta", "base", "endulzante"],
     "jugo especial": ["tamaño", "fruta", "base", "endulzante"],
     "jugo surtido": ["tamaño", "fruta", "base", "endulzante"],
+    "jugo de papaya": ["tamaño", "base", "endulzante"],
     "empanada": ["tipo"],
     "queque": ["porción", "relleno"],
     "pan": ["tipo"],
@@ -120,6 +122,10 @@ PRODUCT_GROUPS = {
 # (product, option, ingredient, quantity_per_unit, size_multiplier)
 # size_multiplier escala la cantidad según el tamaño elegido (personal/pareja/familiar).
 RECIPES = [
+    ("jugo de papaya", None, "papaya", "0.180", {"personal": 0.8, "pareja": 1.0, "familiar": 1.25}),
+    ("jugo de papaya", "agua", "agua", "150", None),
+    ("jugo de papaya", "leche", "leche", "150", None),
+    ("jugo de papaya", "azúcar", "azúcar", "0.008", None),
     # jugo clásico: una fruta
     ("jugo clásico", "papaya", "papaya", "0.180", {"personal": 0.8, "pareja": 1.0, "familiar": 1.25}),
     ("jugo clásico", "fresa", "fresa", "0.150", {"personal": 0.8, "pareja": 1.0, "familiar": 1.25}),

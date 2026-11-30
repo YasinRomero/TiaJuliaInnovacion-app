@@ -138,6 +138,7 @@ export function NewSalePage() {
     void queryClient.invalidateQueries({ queryKey: ["orders"] });
     void queryClient.invalidateQueries({ queryKey: ["orders-counts"] });
     void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    void queryClient.invalidateQueries({ queryKey: ["ai-daily-forecasts"] });
     return response.order;
   };
 

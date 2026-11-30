@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
@@ -14,10 +15,15 @@ type DailyForecastItem = {
   probabilidad: null;
   modelo_version: string;
   advertencia: string;
+  latencia_ms?: number;
+  origen_historial: "real" | "simulado";
 };
 
 type DailyForecastResponse = {
-  status: "ok" | "insufficient_data";
+  status: "ok" | "insufficient_data" | "model_unavailable";
+  origen_historial: "real" | "simulado";
+  latencia_ms?: number;
+  run_id?: number;
   fecha_objetivo: string;
   modelo_version: string;
   message: string;
@@ -29,15 +35,18 @@ type Props = { compact?: boolean };
 
 export function RidgeDailyPanel({ compact = false }: Props) {
   const queryClient = useQueryClient();
+  const [origin, setOrigin] = useState<"real" | "simulado" | "">("");
+  const suffix = origin ? `?origen=${origin}` : "";
   const prediction = useQuery({
-    queryKey: ["ai-daily-forecasts"],
-    queryFn: () => api.get<DailyForecastResponse>("/forecasts/daily"),
-    staleTime: 60_000,
+    queryKey: ["ai-daily-forecasts", origin],
+    queryFn: () => api.get<DailyForecastResponse>(`/forecasts/daily${suffix}`),
+    staleTime: 0,
+    refetchInterval: 15_000,
   });
   const generate = useMutation({
-    mutationFn: () => api.post<DailyForecastResponse>("/forecasts/daily/generate"),
-    onSuccess: (data) => {
-      queryClient.setQueryData(["ai-daily-forecasts"], data);
+    mutationFn: (selected: typeof origin) => api.post<DailyForecastResponse>(`/forecasts/daily/generate${selected ? `?origen=${selected}` : ""}`),
+    onSuccess: (data, selected) => {
+      queryClient.setQueryData(["ai-daily-forecasts", selected], data);
     },
   });
 
@@ -51,11 +60,21 @@ export function RidgeDailyPanel({ compact = false }: Props) {
           <h2 className={compact ? "card-title" : "card-title"}>Predicción IA de ventas</h2>
           <p className="text-aux text-secondary">Horizonte diario · modelo Ridge</p>
         </div>
-        <button className="btn btn-secondary" disabled={generate.isPending} onClick={() => generate.mutate()}>
+        <button className="btn btn-secondary" disabled={generate.isPending} onClick={() => generate.mutate(origin)}>
           {generate.isPending ? "Calculando…" : data?.items.length ? "Actualizar predicción" : "Generar predicción"}
         </button>
       </div>
 
+      <label className="field mt-3">
+        Origen del historial
+        <select value={origin} onChange={(event) => setOrigin(event.target.value as typeof origin)} disabled={generate.isPending}>
+          <option value="">Configuración del negocio</option>
+          <option value="real">Ventas reales</option>
+          <option value="simulado">Ventas simuladas</option>
+        </select>
+      </label>
+      {data && <p className="text-aux text-secondary">Historial: {data.origen_historial === "real" ? "real" : "simulado"}</p>}
+      {data?.status === "model_unavailable" && <p role="alert" className="field-error">IA no disponible. Revisar ventas e inventario manualmente.</p>}
       {prediction.isLoading && <p className="text-secondary mt-3">Consultando la última predicción…</p>}
       {prediction.isError && <p className="text-secondary mt-3" role="alert">{prediction.error.message}</p>}
       {generate.isError && <p className="text-secondary mt-3" role="alert">{generate.error.message}</p>}
@@ -88,6 +107,7 @@ export function RidgeDailyPanel({ compact = false }: Props) {
         Modelo entrenado con datos simulados. La salida es una estimación de ventas sin probabilidad calibrada; no calcula compras ni modifica el inventario.
       </p>
       {compact && <Link className="btn btn-secondary btn-block mt-3" to="/products?tab=prediccion-ia">Ver predicción completa</Link>}
+      {!compact && data?.run_id && <p className="text-aux text-secondary mt-2">Ejecución #{data.run_id} · {data.latencia_ms?.toFixed(2)} ms de procesamiento</p>}
       {!compact && data?.modelo_version && <p className="text-aux text-secondary mt-2">Versión: {data.modelo_version}</p>}
     </section>
   );

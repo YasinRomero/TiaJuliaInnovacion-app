@@ -80,7 +80,8 @@ def pick_hour(rng: random.Random) -> int:
 
 def pick_product(rng: random.Random, products) -> ProductModel:
     """Weighted product choice: juices dominate (it is a juguería)."""
-    weights = [30, 28, 12, 12, 8, 6, 4] if len(products) == 7 else [1] * len(products)
+    weights_by_name = {"jugo clásico": 26, "jugo especial": 22, "jugo surtido": 12, "jugo de papaya": 10, "empanada": 12, "pan": 8, "queque": 6, "gelatina": 4}
+    weights = [weights_by_name.get(product.name.casefold(), 1) for product in products]
     return rng.choices(products, weights=weights, k=1)[0]
 
 
@@ -91,23 +92,24 @@ def build_items(rng: random.Random, products, options_by_group, jugo_category_id
         product = pick_product(rng, products)
         option_ids = []
         if product.category_id == jugo_category_id:
-            sizes = options_by_group["Tamaño"]
+            sizes = options_by_group["tamaño"]
             size = rng.choices(sizes, weights=[20, 40, 40], k=1)[0]
             option_ids.append(size["id"])
-            fruits = options_by_group["Fruta"]
-            chosen = rng.sample(fruits, k=rng.randint(1, 2))
-            option_ids.extend(f["id"] for f in chosen)
-            base = rng.choices(options_by_group["Base"], weights=[60, 40], k=1)[0]
+            if product.name.casefold() != "jugo de papaya":
+                fruits = options_by_group["fruta"]
+                chosen = rng.sample(fruits, k=rng.randint(1, 2))
+                option_ids.extend(f["id"] for f in chosen)
+            base = rng.choices(options_by_group["base"], weights=[60, 40], k=1)[0]
             option_ids.append(base["id"])
-            option_ids.append(rng.choice(options_by_group["Endulzante"])["id"])
-        elif product.name in ("Empanada", "Pan"):
-            option_ids.append(rng.choice(options_by_group["Tipo"])["id"])
-        elif product.name == "Queque":
-            option_ids.append(rng.choice(options_by_group["Porción"])["id"])
+            option_ids.append(rng.choice(options_by_group["endulzante"])["id"])
+        elif product.name.casefold() in ("empanada", "pan"):
+            option_ids.append(rng.choice(options_by_group["tipo"])["id"])
+        elif product.name.casefold() == "queque":
+            option_ids.append(rng.choice(options_by_group["porción"])["id"])
             if rng.random() < 0.4:
-                option_ids.append(rng.choice(options_by_group["Relleno"])["id"])
-        elif product.name == "Gelatina":
-            option_ids.append(rng.choice(options_by_group["Porción"])["id"])
+                option_ids.append(rng.choice(options_by_group["relleno"])["id"])
+        elif product.name.casefold() == "gelatina":
+            option_ids.append(rng.choice(options_by_group["porción"])["id"])
         quantity = rng.choices([1, 2, 3], weights=[70, 22, 8], k=1)[0]
         lines.append({"product": product, "quantity": quantity, "option_ids": option_ids})
     return lines
@@ -121,6 +123,8 @@ def price_line(product, option_ids, options_by_id) -> Decimal:
 
 
 def generate_demo_sales(weeks: int = 12) -> dict:
+    if settings.sales_history_origin != "simulado":
+        raise RuntimeError("No se permiten ventas demo en modo real")
     rng = random.Random(42)  # reproducible (25.9)
     logger.info("=== GENERANDO VENTAS DEMO (%d semanas, seed=42): solo datos de demostración ===", weeks)
     with SessionLocal() as db:
@@ -138,8 +142,8 @@ def generate_demo_sales(weeks: int = 12) -> dict:
         options_by_group: dict[str, list] = {}
         for option in options:
             name = group_names.get(option.group_id, "")
-            options_by_group.setdefault(name, []).append({"id": option.id, "name": option.name})
-        jugo_category = db.scalars(select(CategoryModel).where(CategoryModel.name == "Jugos")).first()
+            options_by_group.setdefault(name.casefold(), []).append({"id": option.id, "name": option.name})
+        jugo_category = db.scalars(select(CategoryModel).where(CategoryModel.name == "jugos")).first()
 
         today = datetime.now(LIMA).date()
         last_sunday = today - timedelta(days=(today.weekday() + 1) % 7)
@@ -169,6 +173,7 @@ def generate_demo_sales(weeks: int = 12) -> dict:
                         user_id=user.id,
                         order_type=rng.choices(["mostrador", "mesa", "delivery"], weights=[55, 30, 15], k=1)[0],
                         status="en_preparacion",
+                        origin="simulado",
                         customer_name=None,
                         table_number=f"Mesa {rng.randint(1, 8)}" if rng.random() < 0.3 else None,
                         sync_status="synced",
@@ -186,7 +191,7 @@ def generate_demo_sales(weeks: int = 12) -> dict:
                             option = options_by_id[option_id]
                             group_name = group_names.get(option.group_id, "")
                             entry = config["groups"].setdefault(group_name, {"mode": "single", "options": []})
-                            if group_name == "Fruta":
+                            if group_name.casefold() == "fruta":
                                 entry["mode"] = "multiple"
                             entry["options"].append(
                                 {"id": option.id, "name": option.name, "extra_cost": float(option.extra_cost)}

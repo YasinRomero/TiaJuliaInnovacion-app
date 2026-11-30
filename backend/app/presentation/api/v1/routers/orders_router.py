@@ -1,8 +1,9 @@
 """Endpoints de órdenes/ventas (sección 27.4) con idempotencia offline (24.2)."""
 
 from datetime import date
+import logging
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -16,11 +17,21 @@ from app.application.dto import (
     PayOrderRequest,
 )
 from app.application.use_cases import orders_use_case
-from app.core.database import get_db
+from app.core.database import SessionLocal, get_db
+from app.infrastructure.ml.ridge_daily import forecast_daily
 from app.infrastructure.db.models import SyncRequestModel
 from app.infrastructure.db.repositories import orders_repo
 
 router = APIRouter()
+logger = logging.getLogger("tia_julia.orders")
+
+
+def refresh_forecast(origin: str) -> None:
+    try:
+        with SessionLocal() as session:
+            forecast_daily(session, history_origin=origin)
+    except Exception:
+        logger.exception("ridge_daily automatic_refresh_failed")
 
 
 def _order_to_dto(order) -> OrderDTO:
@@ -66,6 +77,7 @@ def config_label(config: dict | None) -> str:
 @router.post("/orders", status_code=201)
 def create_order(
     data: OrderCreate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ):
@@ -89,6 +101,9 @@ def create_order(
             )
         )
         db.commit()
+
+    if result.order.status == "pagado":
+        background_tasks.add_task(refresh_forecast, result.order.origin)
 
     return {
         "order": _order_to_dto(result.order),
@@ -176,8 +191,9 @@ def remove_detail(order_id: int, detail_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/orders/{order_id}/pay", response_model=OrderDTO)
-def pay_order(order_id: int, data: PayOrderRequest, db: Session = Depends(get_db)):
+def pay_order(order_id: int, data: PayOrderRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     order = orders_use_case.pay_order(db, order_id, data.payment_method_id)
+    background_tasks.add_task(refresh_forecast, order.origin)
     return _order_to_dto(order)
 
 

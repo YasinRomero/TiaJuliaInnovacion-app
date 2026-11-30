@@ -1,6 +1,7 @@
 """Endpoints de inferencia diaria y detección independiente de anomalías."""
 
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
@@ -15,15 +16,15 @@ router = APIRouter()
 
 
 @router.get("/forecasts/daily")
-def get_daily_forecasts(db: Session = Depends(get_db)):
+def get_daily_forecasts(origen: Literal["real", "simulado"] | None = None, db: Session = Depends(get_db)):
     """Return the persisted AI forecast for the current Lima business date."""
-    return list_daily_forecasts(db)
+    return list_daily_forecasts(db, history_origin=origen)
 
 
 @router.post("/forecasts/daily/generate")
-def generate_daily_forecasts(db: Session = Depends(get_db)):
+def generate_daily_forecasts(origen: Literal["real", "simulado"] | None = None, db: Session = Depends(get_db)):
     """Run Ridge inference from the previous seven completed business days."""
-    return forecast_daily(db)
+    return forecast_daily(db, history_origin=origen)
 
 
 @router.get("/anomalies")
