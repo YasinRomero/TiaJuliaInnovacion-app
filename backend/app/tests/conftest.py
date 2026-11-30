@@ -115,12 +115,8 @@ def seed_catalog(db_session):
     user = UserModel(name="Olga", is_active=True)
     cash = PaymentMethodModel(name="Efectivo")
     yape = PaymentMethodModel(name="Yape")
-    db_session.add_all([user, cash, yape])
-    db_session.flush()
 
     category = CategoryModel(name="Jugos", allows_multiple_ingredients=True)
-    db_session.add(category)
-    db_session.flush()
 
     papaya = IngredientModel(
         name="Papaya", category="Fruta", base_unit="kg",
@@ -130,23 +126,18 @@ def seed_catalog(db_session):
         name="Agua", category="Abarrote", base_unit="ml",
         current_stock=Decimal("20000"), min_stock_alert=Decimal("5000"),
     )
-    db_session.add_all([papaya, agua])
-    db_session.flush()
 
     size_group = OptionGroupModel(name="Tamaño")
     fruit_group = OptionGroupModel(name="Fruta")
     base_group = OptionGroupModel(name="Base")
-    db_session.add_all([size_group, fruit_group, base_group])
+    db_session.add_all([user, cash, yape, category, papaya, agua, size_group, fruit_group, base_group])
     db_session.flush()
 
     grande = OptionModel(group_id=size_group.id, name="Grande", extra_cost=Decimal("2.00"))
     papaya_opt = OptionModel(group_id=fruit_group.id, name="Papaya", extra_cost=Decimal("0"), linked_ingredient_id=papaya.id)
     agua_opt = OptionModel(group_id=base_group.id, name="Agua", extra_cost=Decimal("0"), linked_ingredient_id=agua.id)
-    db_session.add_all([grande, papaya_opt, agua_opt])
-    db_session.flush()
-
     product = ProductModel(name="Jugo Especial", category_id=category.id, base_price=Decimal("10.00"))
-    db_session.add(product)
+    db_session.add_all([grande, papaya_opt, agua_opt, product])
     db_session.flush()
     db_session.add_all(
         [
