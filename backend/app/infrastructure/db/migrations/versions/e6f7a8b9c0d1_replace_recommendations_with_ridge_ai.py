@@ -14,41 +14,36 @@ depends_on = None
 
 
 def ensure_product_identity() -> None:
-    op.execute("""
-        DO $
-        BEGIN
-            LOCK TABLE products IN ACCESS EXCLUSIVE MODE;
+    connection = op.get_bind()
+    connection.execute(sa.text("LOCK TABLE products IN ACCESS EXCLUSIVE MODE"))
 
-            IF EXISTS (SELECT 1 FROM products WHERE id IS NULL) THEN
-                RAISE EXCEPTION 'products.id contiene valores nulos; revisar antes de migrar';
-            END IF;
+    if connection.scalar(sa.text("SELECT EXISTS (SELECT 1 FROM products WHERE id IS NULL)")):
+        raise RuntimeError("products.id contiene valores nulos; revisar antes de migrar")
 
-            IF EXISTS (
-                SELECT id FROM products GROUP BY id HAVING count(*) > 1
-            ) THEN
-                RAISE EXCEPTION 'products.id contiene duplicados; revisar antes de migrar';
-            END IF;
+    if connection.scalar(sa.text(
+        "SELECT EXISTS (SELECT id FROM products GROUP BY id HAVING count(*) > 1)"
+    )):
+        raise RuntimeError("products.id contiene duplicados; revisar antes de migrar")
 
-            IF NOT EXISTS (
-                SELECT 1
-                FROM pg_index AS i
-                JOIN pg_attribute AS a ON a.attrelid = i.indrelid
-                WHERE i.indrelid = to_regclass('products')
-                  AND a.attname = 'id'
-                  AND NOT a.attisdropped
-                  AND i.indisunique
-                  AND i.indisvalid
-                  AND i.indimmediate
-                  AND i.indnkeyatts = 1
-                  AND i.indkey[0] = a.attnum
-                  AND i.indpred IS NULL
-                  AND i.indexprs IS NULL
-            ) THEN
-                ALTER TABLE products ADD CONSTRAINT uq_products_id_ridge UNIQUE (id);
-            END IF;
-        END
-        $;
-    """)
+    has_unique_identity = connection.scalar(sa.text("""
+        SELECT EXISTS (
+            SELECT 1
+            FROM pg_index AS i
+            JOIN pg_attribute AS a ON a.attrelid = i.indrelid
+            WHERE i.indrelid = to_regclass('products')
+              AND a.attname = 'id'
+              AND NOT a.attisdropped
+              AND i.indisunique
+              AND i.indisvalid
+              AND i.indimmediate
+              AND i.indnkeyatts = 1
+              AND i.indkey[0] = a.attnum
+              AND i.indpred IS NULL
+              AND i.indexprs IS NULL
+        )
+    """))
+    if not has_unique_identity:
+        op.create_unique_constraint("uq_products_id_ridge", "products", ["id"])
 
 
 def upgrade() -> None:
