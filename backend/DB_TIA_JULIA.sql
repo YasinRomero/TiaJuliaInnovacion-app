@@ -4,6 +4,7 @@ DROP TABLE IF EXISTS public.recipe_components CASCADE;
 DROP TABLE IF EXISTS public.product_option_groups CASCADE;
 DROP TABLE IF EXISTS public.order_details CASCADE;
 DROP TABLE IF EXISTS public.inventory_movements CASCADE;
+DROP TABLE IF EXISTS public.ai_forecast_runs CASCADE;
 DROP TABLE IF EXISTS public.ai_daily_forecasts CASCADE;
 DROP TABLE IF EXISTS public.demand_forecasts CASCADE;
 DROP TABLE IF EXISTS public.sales_anomalies CASCADE;
@@ -85,6 +86,7 @@ CREATE TABLE public.product_option_groups (
 CREATE TABLE public.orders (
     id SERIAL PRIMARY KEY,
     user_id INTEGER REFERENCES public.users(id),
+    origin VARCHAR(20) NOT NULL DEFAULT 'simulado',
     order_type VARCHAR(20) NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'en_preparacion',
     customer_name VARCHAR(100),
@@ -94,6 +96,7 @@ CREATE TABLE public.orders (
     sync_status VARCHAR(20) NOT NULL DEFAULT 'synced',
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_orders_origin CHECK (origin IN ('real', 'simulado')),
     CONSTRAINT ck_orders_order_type CHECK (order_type IN ('mesa', 'delivery', 'mostrador')),
     CONSTRAINT ck_orders_status CHECK (status IN ('en_preparacion', 'pagado', 'cancelado')),
     CONSTRAINT ck_orders_sync_status CHECK (sync_status IN ('pending', 'synced'))
@@ -138,10 +141,23 @@ CREATE TABLE public.ai_daily_forecasts (
     history_origin VARCHAR(20) NOT NULL,
     result_type VARCHAR(40) NOT NULL,
     input_features JSONB NOT NULL,
+    input_history JSONB,
+    inference_latency_ms NUMERIC(12,3),
     warning TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_ai_daily_forecast_date_product UNIQUE (forecast_date, product_id)
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE public.ai_forecast_runs (
+    id SERIAL PRIMARY KEY,
+    forecast_date DATE NOT NULL,
+    history_origin VARCHAR(20) NOT NULL,
+    status VARCHAR(30) NOT NULL,
+    latency_ms NUMERIC(12,3) NOT NULL,
+    response JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_ai_forecast_runs_date_origin ON public.ai_forecast_runs (forecast_date, history_origin);
 
 CREATE TABLE public.sales_anomalies (
     id SERIAL PRIMARY KEY,

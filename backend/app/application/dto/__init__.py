@@ -216,6 +216,7 @@ class OrderDetailDTO(BaseModel):
 
 class OrderDTO(BaseModel):
     id: int
+    origin: Literal["real", "simulado"] = "simulado"
     user_id: int | None
     user_name: str | None = None
     order_type: str

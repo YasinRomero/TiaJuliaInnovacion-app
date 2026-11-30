@@ -58,7 +58,9 @@ def db_session():
 
 
 @pytest.fixture
-def client(db_session):
+def client(db_session, monkeypatch):
+    from app.presentation.api.v1.routers import orders_router
+    monkeypatch.setattr(orders_router, "refresh_forecast", lambda origin: None)
     """TestClient wired to the test session."""
 
     def override_get_db():

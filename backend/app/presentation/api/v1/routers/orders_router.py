@@ -52,6 +52,7 @@ def _order_to_dto(order) -> OrderDTO:
         )
     return OrderDTO(
         id=order.id,
+        origin=order.origin,
         user_id=order.user_id,
         user_name=order.user.name if order.user else None,
         order_type=order.order_type,

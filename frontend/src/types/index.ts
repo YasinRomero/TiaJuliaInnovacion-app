@@ -80,6 +80,7 @@ export interface AssemblyConfig {
 
 export interface Order {
   id: number;
+  origin?: "real" | "simulado";
   user_id: number | null;
   user_name: string | null;
   order_type: "mesa" | "delivery" | "mostrador";

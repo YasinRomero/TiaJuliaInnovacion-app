@@ -121,9 +121,11 @@ Cobertura: cálculo de precio con extras, multi-fruta, total de orden, transicio
 
 ### ML
 
-- **Predicción de demanda** (Regresión Lineal por producto): features `day_of_week, is_friday, is_weekend, week_of_year, lag_7, rolling_mean_7, rolling_mean_28`; validación temporal (sin shuffle); métricas MAE/RMSE/R²; `confidence_score = clamp(R²·100, 0, 100)` documentado como heurística. Con <4 semanas: estado `insufficient_data`, nunca inventa resultados.
-- **Anomalías** (Isolation Forest n=200, contamination=0.05, seed 42): traduce a `pico_venta`/`caida_venta` con descripción humana ("Ventas 25% menores de lo esperado para un domingo"), persiste esperado/real.
-- **Recomendaciones de compra**: `recomendado = max(0, consumo_previsto + reserva_mínima − stock_actual)` redondeado por unidad (kg→0.5, ml→500, unid→entero), motivo en lenguaje natural.
+- **Ridge diario:** ocho SKU, horizonte de un día, siete días consecutivos anteriores, modelo original verificado mediante SHA-256. No implica compras automáticas ni probabilidad calibrada.
+- **Origen:** `SALES_HISTORY_ORIGIN=simulado` por defecto; cambiar a `real` solo cuando se registren ventas comerciales verificadas. Las órdenes anteriores se clasifican como simuladas según la revisión académica. La IA consulta un solo origen a la vez.
+- **Trazabilidad:** `ai_daily_forecasts` conserva cada resultado, entradas, historial y latencia; `ai_forecast_runs` conserva cada ejecución, incluso insuficiencia o indisponibilidad del modelo.
+- **Actualización:** una venta pagada solicita una actualización para el día actual; las ventas de hoy entran al historial de mañana, no se utilizan como datos de un día completo.
+- **Anomalías:** módulo independiente Isolation Forest.
 
 ## 6. Modelo de datos
 
@@ -163,3 +165,19 @@ Principales grupos: `users`, `categories`, `products`, `option-groups`, `orders`
 | Cancelación | Borrado lógico (`status='cancelado'`); pagadas requieren flujo administrativo futuro |
 | Pago en efectivo | Vuelto solo visual; no se persiste (el esquema no lo contempla) |
 | Verificación Yape | Checkbox obligatorio en el modal; sin campo de operación (no existe en BD) |
+
+## Despliegue de la integración Ridge
+
+Configurar en Render:
+
+- `APP_ENV=production`
+- `API_AUTH_REQUIRED=true`
+- `API_ACCESS_TOKEN`: clave aleatoria de al menos 32 caracteres, generada fuera del repositorio. No colocarla en variables VITE ni compartirla en capturas.
+- `SALES_HISTORY_ORIGIN=simulado` para la demo académica.
+- `CORS_ORIGINS`: URL exacta del frontend.
+
+Ejecutar `alembic upgrade head` antes de iniciar el servidor. No ejecutar DB_TIA_JULIA.sql en una base existente: elimina tablas. En una base demo, ejecutar `python scripts/seed.py` para incorporar el octavo producto. En producción, revisar precio y receta de papaya antes de habilitarlo. El seed contiene valores de demostración.
+
+En Vercel, configurar `VITE_API_BASE_URL` con la URL de Render más `/api/v1`. Ingresar la clave desde la pantalla de acceso. En desarrollo local aislado se admite `API_AUTH_REQUIRED=false`. La clave es compartida para el MVP, no equivale a gestión individual de usuarios o roles.
+
+Para verificar P01–P08, utilizar una base PostgreSQL de pruebas separada, generar siete días completos de ventas demo, ejecutar dos veces el pronóstico, comprobar filas distintas y probar el fallo controlado mediante mocks, sin dañar el artefacto desplegado. Medir latencia HTTP aparte de la latencia interna. La validación con la propietaria y el despliegue público deben documentarse con evidencias reales.
