@@ -15,11 +15,12 @@ import sys
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from time import perf_counter
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from sqlalchemy import select
+from sqlalchemy import insert, select, text
 
 from app.core.config import settings
 from app.core.database import SessionLocal
@@ -122,12 +123,33 @@ def price_line(product, option_ids, options_by_id) -> Decimal:
     return total.quantize(Decimal("0.01"))
 
 
-def generate_demo_sales(weeks: int = 12) -> dict:
+def insert_sales_batch(db, batch: list[tuple[dict, list[dict]]]) -> int:
+    if not batch:
+        return 0
+    order_table = OrderModel.__table__
+    statement = insert(order_table).returning(order_table.c.id, sort_by_parameter_order=True)
+    order_ids = db.execute(statement, [order for order, _ in batch]).scalars().all()
+    detail_rows = [
+        dict(detail, order_id=order_id)
+        for order_id, (_, details) in zip(order_ids, batch, strict=True)
+        for detail in details
+    ]
+    if detail_rows:
+        db.execute(insert(OrderDetailModel.__table__).values(detail_rows))
+    batch.clear()
+    return len(detail_rows)
+
+
+def generate_demo_sales(weeks: int = 12, batch_size: int = 250) -> dict:
+    if weeks < 1 or not 1 <= batch_size <= 500:
+        raise ValueError("weeks debe ser positivo y batch_size debe estar entre 1 y 500")
+    started = perf_counter()
     if settings.sales_history_origin != "simulado":
         raise RuntimeError("No se permiten ventas demo en modo real")
     rng = random.Random(42)  # reproducible (25.9)
     logger.info("=== GENERANDO VENTAS DEMO (%d semanas, seed=42): solo datos de demostración ===", weeks)
     with SessionLocal() as db:
+        db.execute(text("LOCK TABLE orders IN SHARE ROW EXCLUSIVE MODE"))
         existing_demo = db.scalar(select(OrderModel.id).limit(1))
         if existing_demo is not None:
             logger.info("Ya existen órdenes; no se generan datos demo duplicados.")
@@ -149,6 +171,8 @@ def generate_demo_sales(weeks: int = 12) -> dict:
         last_sunday = today - timedelta(days=(today.weekday() + 1) % 7)
         start = last_sunday - timedelta(weeks=weeks - 1)
         total_orders = 0
+        total_details = 0
+        batch: list[tuple[dict, list[dict]]] = []
 
         for week_offset in range(weeks):
             for dow in range(7):
@@ -169,19 +193,19 @@ def generate_demo_sales(weeks: int = 12) -> dict:
                     lines = build_items(rng, products, options_by_group, jugo_category.id if jugo_category else 1)
                     pay_now = rng.random() < 0.92
                     method = methods["Yape"] if rng.random() < 0.45 else methods["Efectivo"]
-                    order = OrderModel(
-                        user_id=user.id,
-                        order_type=rng.choices(["mostrador", "mesa", "delivery"], weights=[55, 30, 15], k=1)[0],
-                        status="en_preparacion",
-                        origin="simulado",
-                        customer_name=None,
-                        table_number=f"Mesa {rng.randint(1, 8)}" if rng.random() < 0.3 else None,
-                        sync_status="synced",
-                        created_at=created,
-                        updated_at=created,
-                    )
-                    db.add(order)
-                    db.flush()
+                    order = {
+                        "user_id": user.id,
+                        "order_type": rng.choices(["mostrador", "mesa", "delivery"], weights=[55, 30, 15], k=1)[0],
+                        "status": "pagado" if pay_now else "en_preparacion",
+                        "origin": "simulado",
+                        "customer_name": None,
+                        "table_number": f"Mesa {rng.randint(1, 8)}" if rng.random() < 0.3 else None,
+                        "payment_method_id": method.id if pay_now else None,
+                        "sync_status": "synced",
+                        "created_at": created,
+                        "updated_at": created,
+                    }
+                    details = []
                     total_amount = Decimal("0")
                     for line in lines:
                         unit_price = price_line(line["product"], line["option_ids"], options_by_id)
@@ -196,22 +220,22 @@ def generate_demo_sales(weeks: int = 12) -> dict:
                             entry["options"].append(
                                 {"id": option.id, "name": option.name, "extra_cost": float(option.extra_cost)}
                             )
-                        db.add(
-                            OrderDetailModel(
-                                order_id=order.id,
-                                product_id=line["product"].id,
-                                quantity=line["quantity"],
-                                unit_price=unit_price,
-                                subtotal=subtotal,
-                                assembly_config=config,
-                            )
-                        )
+                        details.append({
+                            "product_id": line["product"].id,
+                            "quantity": line["quantity"],
+                            "unit_price": unit_price,
+                            "subtotal": subtotal,
+                            "assembly_config": config,
+                        })
                         total_amount += subtotal
-                    order.total_amount = total_amount.quantize(Decimal("0.01"))
-                    if pay_now:
-                        order.status = "pagado"
-                        order.payment_method_id = method.id
+                    order["total_amount"] = total_amount.quantize(Decimal("0.01"))
+                    batch.append((order, details))
                     total_orders += 1
+                    if len(batch) >= batch_size:
+                        total_details += insert_sales_batch(db, batch)
+                        logger.info("Lotes procesados (sin commit): %d órdenes, %d detalles", total_orders, total_details)
+
+        total_details += insert_sales_batch(db, batch)
 
         # Controlled anomaly reference row for Isolation Forest validation (31)
         if db.scalars(select(SalesAnomalyModel)).first() is None:
@@ -228,8 +252,9 @@ def generate_demo_sales(weeks: int = 12) -> dict:
             )
 
         db.commit()
-        logger.info("demo sales generated: %d orders", total_orders)
-        return {"skipped": False, "orders": total_orders}
+        elapsed = round(perf_counter() - started, 2)
+        logger.info("demo sales generated: %d orders, %d details, %.2f seconds", total_orders, total_details, elapsed)
+        return {"skipped": False, "orders": total_orders, "details": total_details, "elapsed_seconds": elapsed}
 
 
 if __name__ == "__main__":
