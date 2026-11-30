@@ -4,7 +4,6 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
-from app.core.config import settings
 from app.core.timezone import now_lima
 from app.infrastructure.db.models import AIDailyForecastModel, AIForecastRunModel, OrderModel, OrderDetailModel, ProductModel
 from app.infrastructure.ml import ridge_daily
@@ -55,9 +54,23 @@ def test_controlled_failure(client, db_session, seed_catalog, monkeypatch):
     assert db_session.get(AIForecastRunModel, response["run_id"]).status == "model_unavailable"
 
 
-def test_protected_api(client, monkeypatch):
-    monkeypatch.setattr(settings, "api_auth_required", True)
-    monkeypatch.setattr(settings, "api_access_token", "a" * 48)
-    assert client.get("/api/v1/forecasts/daily").status_code == 401
-    assert client.get("/api/v1/forecasts/daily", headers={"Authorization": "Bearer incorrecta"}).status_code == 401
-    assert client.get("/api/v1/forecasts/daily", headers={"Authorization": "Bearer " + "a" * 48}).status_code == 200
+def test_quick_access(client):
+    response = client.get("/api/v1/forecasts/daily")
+    assert response.status_code == 200
+    assert client.get("/api/v1/auth/session").status_code == 404
+    assert client.get("/api/v1/auth/status").status_code == 404
+
+
+def test_forecast_cors(client):
+    from app.core.config import settings
+    origin = settings.cors_origin_list[0]
+    response = client.options(
+        "/api/v1/forecasts/daily/generate",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == origin
